@@ -1,3 +1,6 @@
+# 多接口更新：遍历 config.json 里配置的接口（当前 25 个），只抓各自最新若干页，
+# 补新片 + 刷新已有片的剧集进度。影片数据写影片库；运行日志与每源结果写日志库
+# （LOG_TURSO_DB_URL，未单独配置时与影片库同库）。
 name: vod-multi-update
 
 on:
@@ -18,11 +21,12 @@ on:
           - turso
           - none
       pageLimit:
-        description: 每个接口最多抓几页（0=正常跑，填 1-2 试跑）
+        description: 每个接口最多抓几页（0=按 LATEST_PAGES 正常跑，填 1-2 可用于试跑）
         type: string
         default: '0'
 
 concurrency:
+  # 同一任务不叠跑：上一轮没结束，这一轮排队等待
   group: vod-multi-update
   cancel-in-progress: false
 
@@ -33,10 +37,12 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+
       - name: 安装 Node
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+
       - name: 多接口增量更新
         env:
           MODE: incremental
@@ -47,12 +53,16 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_TRIGGER: ${{ github.event_name }}
           RUN_REPO: ${{ github.repository }}
-          RUN_ACTOR: ${{ shturl.cc/qJ }}
+          RUN_ACTOR: ${{ github.actor }}
+          # 影片库（采集数据的目标）
           TURSO_DB_URL: ${{ secrets.TURSO_DB_URL }}
           TURSO_DB_AUTH_TOKEN: ${{ secrets.TURSO_DB_AUTH_TOKEN }}
+          # 写哪个库：data（默认）/ data,data2 / log / all / none
           UPLOAD_TARGET: ${{ secrets.UPLOAD_TARGET || 'data' }}
+          # 第二个影片库（UPLOAD_TARGET 用到 data2 时才需要）
           TURSO2_DB_URL: ${{ secrets.TURSO2_DB_URL }}
           TURSO2_DB_AUTH_TOKEN: ${{ secrets.TURSO2_DB_AUTH_TOKEN }}
+          # 日志/结果库（skdlog）
           LOG_TURSO_DB_URL: ${{ secrets.LOG_TURSO_DB_URL }}
           LOG_TURSO_DB_AUTH_TOKEN: ${{ secrets.LOG_TURSO_DB_AUTH_TOKEN }}
           D1_ACCOUNT_ID: ${{ secrets.D1_ACCOUNT_ID }}
@@ -62,6 +72,7 @@ jobs:
           IMPORT_TOKEN: ${{ secrets.IMPORT_TOKEN }}
           IMPORT_BATCH_SIZE: ${{ secrets.IMPORT_BATCH_SIZE || '500' }}
         run: node scripts/fetch.mjs
+
       - name: 上传产物
         if: always()
         uses: actions/upload-artifact@v4
