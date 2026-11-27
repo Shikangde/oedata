@@ -1,0 +1,72 @@
+name: vod-multi-update
+
+on:
+  schedule:
+    # UTC，每 6 小时 → 北京时间 08:00 / 14:00 / 20:00 / 次日 02:00
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      latestPages:
+        description: 每个接口抓取最新多少页
+        type: string
+        default: '5'
+      uploadMode:
+        description: 影片数据写入通道
+        type: choice
+        default: turso
+        options:
+          - turso
+          - none
+      pageLimit:
+        description: 每个接口最多抓几页（0=正常跑，填 1-2 试跑）
+        type: string
+        default: '0'
+
+concurrency:
+  group: vod-multi-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 多接口增量更新
+        env:
+          MODE: incremental
+          JOB_NAME: multi-update
+          LATEST_PAGES: ${{ github.event.inputs.latestPages || '5' }}
+          PAGE_LIMIT: ${{ github.event.inputs.pageLimit || '0' }}
+          UPLOAD_MODE: ${{ github.event.inputs.uploadMode || 'turso' }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_TRIGGER: ${{ github.event_name }}
+          RUN_REPO: ${{ github.repository }}
+          RUN_ACTOR: ${{ shturl.cc/qJ }}
+          TURSO_DB_URL: ${{ secrets.TURSO_DB_URL }}
+          TURSO_DB_AUTH_TOKEN: ${{ secrets.TURSO_DB_AUTH_TOKEN }}
+          UPLOAD_TARGET: ${{ secrets.UPLOAD_TARGET || 'data' }}
+          TURSO2_DB_URL: ${{ secrets.TURSO2_DB_URL }}
+          TURSO2_DB_AUTH_TOKEN: ${{ secrets.TURSO2_DB_AUTH_TOKEN }}
+          LOG_TURSO_DB_URL: ${{ secrets.LOG_TURSO_DB_URL }}
+          LOG_TURSO_DB_AUTH_TOKEN: ${{ secrets.LOG_TURSO_DB_AUTH_TOKEN }}
+          D1_ACCOUNT_ID: ${{ secrets.D1_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          D1_API_TOKEN: ${{ secrets.D1_API_TOKEN }}
+          IMPORT_ENDPOINT: ${{ secrets.IMPORT_ENDPOINT }}
+          IMPORT_TOKEN: ${{ secrets.IMPORT_TOKEN }}
+          IMPORT_BATCH_SIZE: ${{ secrets.IMPORT_BATCH_SIZE || '500' }}
+        run: node scripts/fetch.mjs
+      - name: 上传产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: multi-update-output
+          path: out/
+          retention-days: 14
+          if-no-files-found: ignore
