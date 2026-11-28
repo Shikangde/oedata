@@ -18,7 +18,7 @@
     {
       "key": "site_04",
       "name": "如意资源",
-      "baseUrl": "https://ryzy.tv/api.php/provide/vod"
+      "baseUrl": "https://cj.rycjapi.com/api.php/provide/vod"
     },
     {
       "key": "site_05",
@@ -123,7 +123,7 @@
     {
       "key": "site_25",
       "name": "优质资源",
-      "baseUrl": "https://1080zyk20.com/api.php/provide/vod"
+      "baseUrl": "https://api.yyzy-tv.vip/inc/api_mac10.php"
     }
   ],
   "fetch": {

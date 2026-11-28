@@ -1,4 +1,4 @@
-# oetv-sync-multi · 多接口增量更新（v1.2.3）
+# oetv-sync-multi · 多接口增量更新（v1.2.4）
 
 遍历 **25 个 MacCMS 采集站接口**（`config.json` 里的 `sources`，可增删），每次只抓各自最新若干页，补新片、刷新已有片的剧集进度。
 
@@ -76,6 +76,7 @@ node scripts/gen-sources.mjs interfaces.txt      # 生成并写回 config.json
 ```
 
 `baseUrl` 只写接口基址，不要带 `?ac=videolist` / `?ac=list` 这类查询串和结尾斜杠，脚本会自己拼分页参数。
+以 `.php` / `.html` / `.json` 结尾的静态接口地址（例如 `https://x.com/cjapi/mc10/vod/json.html`）会自动用 `?ac=...` 直接接查询串，不会多补一个斜杠。
 
 > 完整的部署/定时任务/查日志步骤见 **部署与定时任务.md**，这里只列要点。
 

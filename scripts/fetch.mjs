@@ -98,7 +98,11 @@ const UA =
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function listUrl(src, page) {
-  return `${src.baseUrl}/?ac=videolist&pg=${page}`;
+  // 静态接口地址（以 .php/.html/.htm 结尾）直接接查询串，不能再补斜杠，
+  // 例如 https://x.com/cjapi/mc10/vod/json.html?ac=videolist&pg=1
+  const base = String(src.baseUrl).replace(/\/+$/, '');
+  const sep = /(\.php|\.html?|\.json)$/i.test(base) ? '?' : '/?';
+  return `${base}${sep}ac=videolist&pg=${page}`;
 }
 
 // 探测接口排序方向：拉末页后交给 order.compareOrder 比较首页/末页首条。
