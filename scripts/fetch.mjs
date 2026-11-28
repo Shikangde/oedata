@@ -425,8 +425,14 @@ async function fetchSource(src) {
       notePage(page);
     }
 
+    let doneInRun = 0;
     while (next <= pagecount) {
-      const winEnd = Math.min(next + winSize - 1, pagecount);
+      if (pageLimit > 0 && doneInRun >= pageLimit) {
+        console.log(`[limit][${src.key}] 已达到 PAGE_LIMIT=${pageLimit} 页，本次停止（下次从第 ${next} 页继续）`);
+        break;
+      }
+      const winSizeNow = pageLimit > 0 ? Math.min(winSize, pageLimit - doneInRun) : winSize;
+      const winEnd = Math.min(next + winSizeNow - 1, pagecount);
       const winPages = [];
       for (let p = next; p <= winEnd; p += 1) {
         if (!donePages.has(`${src.key}:${p}`)) winPages.push(p);
@@ -486,6 +492,7 @@ async function fetchSource(src) {
       }
       await saveFullProgress(src.key, winEnd + 1, pagecount);
       console.log(`[window][${src.key}] ${label} 完成，本批 ${batchRecords.length} 条，进度 → ${winEnd + 1}/${pagecount}`);
+      doneInRun += (winEnd - next + 1);
       next = winEnd + 1;
     }
   }
