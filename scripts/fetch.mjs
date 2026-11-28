@@ -385,56 +385,109 @@ async function fetchSource(src) {
     if (!stopReason) stopReason = '到达页数上限或末页';
     persistCheckpoint();
   } else {
-    // 全量模式：断点续爬 + 跨页去重，并发抓取
-    const queue = [];
-    for (let n = 1; n <= pagecount; n += 1) {
-      if (!donePages.has(`${src.key}:${n}`)) queue.push(n);
-    }
-    const target = pageLimit > 0 ? queue.slice(0, pageLimit) : queue;
-    console.log(`[plan][${src.key}] 待抓 ${target.length} 页`);
-
+    // 全量模式：按窗口推进（默认每 10 页一批），每批抓完立刻入库，并把 next_page 写进 full_progress。
+    // 好处：中途被拦截 / 手动取消，已抓改成入库，下次从库里的断点续跑，不重抓、不留空洞。
     const pageDelay = Number(fetchCfg.pageDelayMs ?? 800);
-    let cursor = 0;
-    async function worker() {
-      while (cursor < target.length) {
-        const page = target[cursor];
-        cursor += 1;
-        try {
-          const data = await fetchJson(listUrl(src, page));
-          const list = Array.isArray(data.list) ? data.list : [];
-          const pageSeen = new Set();
-          for (const item of list) {
-            const rec = mapVod(item, src.key, src.name);
-            if (!rec.type_name && classMap.size) rec.type_name = classMap.get(String(rec.type_id)) || '';
-            const cat = resolveCategory(rec.type_name);
-            rec.big_id = cat ? cat.big_id : null;
-            rec.big_name = cat ? cat.big_name : null;
-            rec.category_id = cat ? (cat.sub_id || cat.big_id) : null;
-            rec.category_name = cat ? (cat.sub_name || cat.big_name) : null;
-            if (fetchCfg.filterAdult && isAdult(rec.type_name)) continue;
-            if (!matchCategory(rec.type_name)) continue;
-            if (!rec.vod_id) continue;
-            const dedupKey = `${src.key}:${rec.vod_id}`;
-            if (seen.has(dedupKey)) continue;
-            if (pageSeen.has(rec.vod_id)) continue;
-            pageSeen.add(rec.vod_id);
-            seen.add(dedupKey);
-            records.push(rec);
-            categoryCounts[rec.type_name] = (categoryCounts[rec.type_name] || 0) + 1;
+    const winSize = FLUSH_PAGES;
+    const prog = await loadFullProgress(src.key);
+    let next = 1;
+    if (prog && prog.nextPage > 1 && prog.nextPage <= pagecount) {
+      next = prog.nextPage;
+      console.log(`[resume][${src.key}] 库内断点 ${next}，从第 ${next} 页续跑（共 ${pagecount} 页）`);
+    }
+    console.log(`[plan][${src.key}] 共 ${pagecount} 页，每 ${winSize} 页入库一次`);
+
+    async function takePage(page, sink) {
+      const data = await fetchJson(listUrl(src, page));
+      const list = Array.isArray(data.list) ? data.list : [];
+      const pageSeen = new Set();
+      for (const item of list) {
+        const rec = mapVod(item, src.key, src.name);
+        if (!rec.type_name && classMap.size) rec.type_name = classMap.get(String(rec.type_id)) || '';
+        const cat = resolveCategory(rec.type_name);
+        rec.big_id = cat ? cat.big_id : null;
+        rec.big_name = cat ? cat.big_name : null;
+        rec.category_id = cat ? (cat.sub_id || cat.big_id) : null;
+        rec.category_name = cat ? (cat.sub_name || cat.big_name) : null;
+        if (fetchCfg.filterAdult && isAdult(rec.type_name)) continue;
+        if (!matchCategory(rec.type_name)) continue;
+        if (!rec.vod_id) continue;
+        const dedupKey = `${src.key}:${rec.vod_id}`;
+        if (seen.has(dedupKey)) continue;
+        if (pageSeen.has(rec.vod_id)) continue;
+        pageSeen.add(rec.vod_id);
+        seen.add(dedupKey);
+        sink.push(rec);
+        categoryCounts[rec.type_name] = (categoryCounts[rec.type_name] || 0) + 1;
+      }
+      donePages.add(`${src.key}:${page}`);
+      okPages += 1;
+      notePage(page);
+    }
+
+    while (next <= pagecount) {
+      const winEnd = Math.min(next + winSize - 1, pagecount);
+      const winPages = [];
+      for (let p = next; p <= winEnd; p += 1) {
+        if (!donePages.has(`${src.key}:${p}`)) winPages.push(p);
+      }
+      const batchRecords = [];
+      const failedPages = [];
+      let cur = 0;
+      async function worker() {
+        while (cur < winPages.length) {
+          const page = winPages[cur];
+          cur += 1;
+          try {
+            await takePage(page, batchRecords);
+          } catch (err) {
+            const message = String(err && err.message ? err.message : err);
+            failedPages.push({ page, error: message });
+            console.error(`[fail][${src.key}] 第 ${page} 页: ${message}`);
           }
-          donePages.add(`${src.key}:${page}`);
-          okPages += 1;
-          notePage(page);
+          if (pageDelay > 0) await sleep(pageDelay);
+        }
+      }
+      await Promise.all(Array.from({ length: Math.max(1, fetchCfg.concurrency) }, worker));
+
+      // 窗口内失败的页，补抓一次（不加延迟叠加，避免整体拖慢）
+      for (let i = 0; i < failedPages.length; i += 1) {
+        const item = failedPages[i];
+        try {
+          await takePage(item.page, batchRecords);
+          item.fixed = true;
+          console.log(`[retry][${src.key}] 第 ${item.page} 页补抓成功`);
         } catch (err) {
           const message = String(err && err.message ? err.message : err);
-          srcFailures.push({ source: src.key, page, error: message });
-          console.error(`[fail][${src.key}] 第 ${page} 页: ${message}`);
+          console.error(`[fail][${src.key}] 第 ${item.page} 页补抓仍失败: ${message}`);
         }
-        persistCheckpoint();
         if (pageDelay > 0) await sleep(pageDelay);
       }
+      for (const item of failedPages) {
+        if (!item.fixed) srcFailures.push({ source: src.key, page: item.page, error: item.error });
+      }
+
+      records.push(...batchRecords);
+      const label = `${next}-${winEnd}`;
+      let ok = true;
+      if (batchRecords.length) {
+        ok = await flushRecords(src.key, batchRecords, label);
+        if (!ok) {
+          // 入库失败：进度停在本窗口起点，下次运行重做这一批，绝不留下空洞
+          console.error(`[flush][${src.key}] ${label} 入库失败，进度保持在 ${next}，下次运行重做本窗口`);
+        }
+      } else {
+        console.log(`[window][${src.key}] ${label} 页无可用条目`);
+      }
+      persistCheckpoint();
+      if (!ok) {
+        await saveFullProgress(src.key, next, pagecount);
+        break;
+      }
+      await saveFullProgress(src.key, winEnd + 1, pagecount);
+      console.log(`[window][${src.key}] ${label} 完成，本批 ${batchRecords.length} 条，进度 → ${winEnd + 1}/${pagecount}`);
+      next = winEnd + 1;
     }
-    await Promise.all(Array.from({ length: fetchCfg.concurrency }, worker));
   }
 
   return {
@@ -443,6 +496,109 @@ async function fetchSource(src) {
     firstName: records.length ? records[0].name : null,
     lastName: records.length ? records[records.length - 1].name : null,
   };
+}
+
+// —— 目标库解析（抓取阶段就要用：分批入库 + 进度落库）——
+// 优先级：环境变量 UPLOAD_TARGET（workflow 里写死的那行）> 单接口 source.target > config.upload.target > data
+const onlySrcTarget = sources.length === 1 ? (sources[0].target || '') : '';
+const effectiveTarget = String(process.env.UPLOAD_TARGET || '').trim()
+  || onlySrcTarget
+  || String(cfg.upload?.target || '').trim()
+  || 'data';
+let uploadTargets = uploadCfg.mode === 'turso'
+  ? resolveTargets(cfg, { ...process.env, UPLOAD_TARGET: effectiveTarget })
+  : [];
+if (!process.env.UPLOAD_TARGET && uploadCfg.mode === 'turso') {
+  console.log(`[upload] UPLOAD_TARGET 未设置，使用 ${effectiveTarget}${onlySrcTarget ? '（来自该接口的 target 配置）' : ''}`);
+}
+// 每 N 页入库一次（默认 10，可用 PAGE_FLUSH 或 config.fetch.pageFlush 覆盖）
+const FLUSH_PAGES = Math.max(1, Number(process.env.PAGE_FLUSH || fetchCfg.pageFlush || 10) || 10);
+// 写库专用：跨洋写 Turso 用更长超时 + 更小批量（读接口 15s 太紧，容易 This operation was aborted）
+const UPLOAD_TIMEOUT_MS = Math.max(15000, Number(process.env.UPLOAD_TIMEOUT_MS || 45000));
+const UPLOAD_BATCH_SIZE = Math.max(50, Number(process.env.UPLOAD_BATCH_SIZE || 300) || 300);
+// 分批入库统计（供最终汇总复用）
+const flushStats = { perTarget: {}, total: 0, failures: [] };
+
+function progressClient() {
+  const t = uploadTargets[0];
+  if (!t || !t.url || !t.token) return null;
+  return new TursoClient({
+    url: t.url, authToken: t.token,
+    batchSize: 100, timeoutMs: Math.max(15000, Number(process.env.UPLOAD_TIMEOUT_MS || 45000)),
+    retries: fetchCfg.retries, retryDelayMs: fetchCfg.retryDelayMs,
+  });
+}
+
+// 从库读断点：next_page（没建表 / 首个全量则返回 null）
+async function loadFullProgress(srcKey) {
+  const client = progressClient();
+  if (!client) return null;
+  try {
+    const rows = await client.query(
+      'SELECT next_page, total_pages FROM full_progress WHERE source_key = ?', [srcKey]
+    );
+    if (!rows.length) return null;
+    return { nextPage: Number(rows[0].next_page) || 1, totalPages: Number(rows[0].total_pages) || 0 };
+  } catch (err) {
+    console.warn(`[progress] 读进度失败（将从第 1 页开始）: ${String(err.message || err)}`);
+    return null;
+  }
+}
+
+async function saveFullProgress(srcKey, nextPage, totalPages) {
+  const client = progressClient();
+  if (!client) return;
+  try {
+    await client.batch([
+      {
+        sql: `INSERT INTO full_progress (source_key, next_page, total_pages, window_pages, updated_at, last_run_at)
+              VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
+              ON CONFLICT(source_key) DO UPDATE SET
+                next_page = excluded.next_page,
+                total_pages = excluded.total_pages,
+                window_pages = excluded.window_pages,
+                updated_at = datetime('now'),
+                last_run_at = datetime('now')`,
+        args: [srcKey, nextPage, totalPages, FLUSH_PAGES],
+      },
+      {
+        sql: `UPDATE full_progress SET last_completed_at = datetime('now'), cycle_no = cycle_no + 1
+              WHERE source_key = ? AND next_page > total_pages`,
+        args: [srcKey],
+      },
+    ]);
+  } catch (err) {
+    console.warn(`[progress] 写进度失败（不影响已入库数据）: ${String(err.message || err)}`);
+  }
+}
+
+// 一个窗口抓完立即入库（写所有目标库）；返回是否全部成功
+async function flushRecords(srcKey, batchRecords, label) {
+  if (!batchRecords.length) return true;
+  if (!uploadTargets.length) return false;
+  let allOk = true;
+  for (const t of uploadTargets) {
+    try {
+      const r = await uploadTurso(batchRecords, t);
+      const bad = (r.failures || []).length;
+      if (bad) {
+        allOk = false;
+        flushStats.failures.push({ target: t.name, error: (r.failures[0] || {}).error || '部分批次失败' });
+        console.error(`[flush][${srcKey}] ${label} → ${t.name} 有 ${bad} 个批次失败`);
+      } else {
+        console.log(`[flush][${srcKey}] ${label} 第 ${label} 页已入库 ${batchRecords.length} 条 → ${t.name}`);
+      }
+      const cur = flushStats.perTarget[t.name] || 0;
+      flushStats.perTarget[t.name] = cur + (r.pushed || 0);
+      flushStats.total += (r.pushed || 0);
+    } catch (err) {
+      allOk = false;
+      const message = String(err.message || err);
+      flushStats.failures.push({ target: t.name, error: message });
+      console.error(`[flush][${srcKey}] ${label} → ${t.name} 入库失败: ${message}`);
+    }
+  }
+  return allOk;
 }
 
 const startedAt = new Date().toISOString();
@@ -628,8 +784,8 @@ async function uploadTurso(records, target) {
     const client = new TursoClient({
       url: t.url,
       authToken: t.token,
-      batchSize: uploadCfg.batchSize,
-      timeoutMs: fetchCfg.timeoutMs,
+      batchSize: Math.min(uploadCfg.batchSize, UPLOAD_BATCH_SIZE),
+      timeoutMs: UPLOAD_TIMEOUT_MS,
       retries: fetchCfg.retries,
       retryDelayMs: fetchCfg.retryDelayMs,
     });
@@ -644,39 +800,41 @@ async function uploadTurso(records, target) {
 }
 
 let uploadResult = { pushed: 0, batches: 0, failures: [], targets: [] };
-// 本次实际写入的影片库（runlog 要往每个库各写一份日志）
-let uploadTargets = [];
+// 本次实际写入的影片库（runlog 要往每个库各写一份日志）：已在抓取阶段解析好，见上方 uploadTargets
 if (uploadCfg.mode === 'worker') {
   uploadResult = await uploadToWorker(allRecords);
 } else if (uploadCfg.mode === 'd1-rest') {
   uploadResult = await uploadD1Rest(allRecords);
 } else if (uploadCfg.mode === 'turso') {
-  // 多目标：按 UPLOAD_TARGET 决定写一个还是多个库（config.targets 定义凭证来源）。
-  // 优先级：环境变量 UPLOAD_TARGET（workflow 里写死的那行）> 单接口的 source.target > config.upload.target > data
-  const onlySrcTarget = sources.length === 1 ? (sources[0].target || '') : '';
-  const effectiveTarget = String(process.env.UPLOAD_TARGET || '').trim()
-    || onlySrcTarget
-    || String(cfg.upload?.target || '').trim()
-    || 'data';
-  if (!process.env.UPLOAD_TARGET) {
-    console.log(`[upload] UPLOAD_TARGET 未设置，使用 ${effectiveTarget}${onlySrcTarget ? '（来自该接口的 target 配置）' : ''}`);
-  }
-  const targets = resolveTargets(cfg, { ...process.env, UPLOAD_TARGET: effectiveTarget });
-  uploadTargets = targets;
+  // 全量模式已在抓取阶段每 N 页入库，这里不再整批重传（避免双倍写额度）
+  const targets = uploadTargets;
   if (targets.length === 0) {
     console.log('[upload] 没有可用目标，跳过写入');
   }
-  const agg = { pushed: 0, batches: 0, failures: [], targets: [] };
-  for (const t of targets) {
-    const r = await uploadTurso(allRecords, t);
-    agg.batches += r.batches;
-    agg.failures.push(...r.failures);
-    if (agg.pushed === 0) agg.pushed = r.pushed;
-    agg.targets.push({ name: t.name, pushed: r.pushed, batches: r.batches, failures: r.failures.length });
+  let agg;
+  if (mode === 'full') {
+    // 全量：抓取阶段已按窗口入库，这里只汇总，不再整批重传
+    agg = {
+      pushed: flushStats.total,
+      batches: 0,
+      failures: [...flushStats.failures],
+      targets: targets.map((t) => ({ name: t.name, pushed: flushStats.perTarget[t.name] || 0, batches: 0, failures: 0 })),
+    };
+  } else {
+    // 增量：没有分批 flush，仍走整批上传
+    agg = { pushed: 0, batches: 0, failures: [], targets: [] };
+    for (const t of targets) {
+      const r = await uploadTurso(allRecords, t);
+      agg.batches += r.batches;
+      agg.failures.push(...r.failures);
+      if (agg.pushed === 0) agg.pushed = r.pushed;
+      agg.targets.push({ name: t.name, pushed: r.pushed, batches: r.batches, failures: r.failures.length });
+    }
   }
   uploadResult = agg;
   if (targets.length) {
-    console.log(`[upload] 完成 ${targets.length} 个目标：${agg.targets.map((x) => `${x.name}(${x.pushed})`).join(', ')}`);
+    console.log(`[upload] 分批入库完成 ${targets.length} 个目标：${agg.targets.map((x) => `${x.name}(${x.pushed})`).join(', ')}`);
+    if (agg.failures.length) console.error(`[upload] 分批入库失败 ${agg.failures.length} 处，见上方 [flush] 日志`);
   }
 } else {
   console.log('[upload] 未启用上传（mode=none），仅产出本地文件');
