@@ -27,6 +27,8 @@ const updateName = arg('update-name', 'oetv-sync-update');
 const fullName = arg('full-name', 'oetv-sync-full');
 
 const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
+const wfRoot = path.join(root, '.github', 'workflows');
+const dbWf = fs.readdirSync(wfRoot).filter((f) => /^db-.*\.yml$/i.test(f)).sort();
 const privPath = path.join(root, 'config.json');
 const exPath = path.join(root, 'config.example.json');
 const priv = fs.existsSync(privPath) ? readJson(privPath) : null;
@@ -59,11 +61,23 @@ LOG_TO_DB=true
 // ---------- 1) 更新仓 ----------
 const updateDir = path.join(outRoot, updateName);
 scaffold(updateDir, { ignoreConfig: false });
-// 更新仓：用本地真实接口配置（没有就退回示例），确保 clone 下来即可跑
-const updateCfg = priv || example;
+// 更新仓：用本地真实接口配置（没有就退回示例），再用示例补齐缺失的 26-50 占位接口
+const updateCfg = priv ? JSON.parse(JSON.stringify(priv)) : JSON.parse(JSON.stringify(example));
+// 默认更新仓只用真实接口（25 个）；要连带占位接口一起铺，加 --with-placeholders
+if (priv && process.argv.includes('--with-placeholders')) {
+  const have = new Set((updateCfg.sources || []).map((s) => s.key));
+  const extra = (example.sources || []).filter((s) => !have.has(s.key));
+  if (extra.length) {
+    updateCfg.sources = [...(updateCfg.sources || []), ...extra];
+    console.log(`[split] 更新仓补齐 ${extra.length} 个占位接口（${extra[0]?.key}…${extra[extra.length - 1]?.key}）`);
+  }
+  updateCfg.targets = { ...(example.targets || {}), ...(updateCfg.targets || {}) };
+  updateCfg.upload = { ...(example.upload || {}), ...(updateCfg.upload || {}) };
+}
 fs.writeFileSync(path.join(updateDir, 'config.json'), `${JSON.stringify(updateCfg, null, 2)}\n`);
 fs.copyFileSync(path.join(root, '.github', 'workflows', 'update.yml'),
   path.join(updateDir, '.github', 'workflows', 'update.yml'));
+for (const f of dbWf) fs.copyFileSync(path.join(wfRoot, f), path.join(updateDir, '.github', 'workflows', f));
 fs.writeFileSync(path.join(updateDir, `仓库说明-${updateName}.md`), `# ${updateName}（多接口更新）
 
 只负责 **定时增量**：每 6 小时遍历 config 里的全部接口，各抓最新若干页，补新片、刷新剧集进度。
@@ -94,15 +108,23 @@ gh repo create <你的账号>/${updateName} --private --source=. --remote=origin
 const fullDir = path.join(outRoot, fullName);
 scaffold(fullDir, { ignoreConfig: false });
 // 全量仓：50 个占位接口（用户改 baseUrl 用），库按 1-25→data、26-50→data2
+const fullSources = (() => {
+  const merged = (priv?.sources || []).map((s) => ({ ...s }));
+  const have = new Set(merged.map((s) => s.key));
+  const extra = (example.sources || []).filter((s) => !have.has(s.key));
+  if (extra.length) console.log(`[split] 全量仓用私人地址 ${merged.length} 个 + 占位 ${extra.length} 个`);
+  return [...merged, ...extra].map((s, i) => ({ ...s, target: i < 25 ? 'data' : 'data2' }));
+})();
 const fullCfg = {
   ...example,
-  sources: (example.sources || []).map((s) => ({ ...s })),
+  targets: { ...(example.targets || {}), ...(priv?.targets || {}) },
+  sources: fullSources,
   upload: { ...(example.upload || {}), target: 'data' },
 };
 fs.writeFileSync(path.join(fullDir, 'config.json'), `${JSON.stringify(fullCfg, null, 2)}\n`);
-const wfRoot = path.join(root, '.github', 'workflows');
 const siteFiles = fs.readdirSync(wfRoot).filter((f) => /^site-\d+\.yml$/i.test(f)).sort();
 for (const f of siteFiles) fs.copyFileSync(path.join(wfRoot, f), path.join(fullDir, '.github', 'workflows', f));
+for (const f of dbWf) fs.copyFileSync(path.join(wfRoot, f), path.join(fullDir, '.github', 'workflows', f));
 fs.copyFileSync(path.join(root, '单接口工作流管理.md'), path.join(fullDir, '单接口工作流管理.md'));
 fs.writeFileSync(path.join(fullDir, `仓库说明-${fullName}.md`), `# ${fullName}（多接口全量）
 

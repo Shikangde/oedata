@@ -1,0 +1,35 @@
+# 建表：数据库1（data）
+# 仅手动触发。给该库建齐影片表 + 日志表 + 85 条分类字典；全部 IF NOT EXISTS，可重复执行。
+name: 建表 数据库1（data）
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: db-init-data
+  cancel-in-progress: false
+
+jobs:
+  init:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 建表 data
+        env:
+          TURSO_DB_URL: ${{ secrets.TURSO_DB_URL }}
+          TURSO_DB_AUTH_TOKEN: ${{ secrets.TURSO_DB_AUTH_TOKEN }}
+          TURSO2_DB_URL: ${{ secrets.TURSO2_DB_URL }}
+          TURSO2_DB_AUTH_TOKEN: ${{ secrets.TURSO2_DB_AUTH_TOKEN }}
+          TURSO3_DB_URL: ${{ secrets.TURSO3_DB_URL }}
+          TURSO3_DB_AUTH_TOKEN: ${{ secrets.TURSO3_DB_AUTH_TOKEN }}
+          LOG_TURSO_DB_URL: ${{ secrets.LOG_TURSO_DB_URL }}
+          LOG_TURSO_DB_AUTH_TOKEN: ${{ secrets.LOG_TURSO_DB_AUTH_TOKEN }}
+        run: node scripts/init-db.mjs --target data

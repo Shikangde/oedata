@@ -55,8 +55,21 @@ function resolveSources() {
     }))
     .filter((s) => s.baseUrl);
 
+  // 支持段写法：SITE_KEYS=site_01-site_25（含两端），逗号可混用
+  const expandKeys = (raw) => {
+    const out = [];
+    for (const tok of String(raw || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+      const m = tok.match(/^site_(\d+)-site_(\d+)$/i);
+      if (m) {
+        const a = +m[1];
+        const b = +m[2];
+        for (let i = Math.min(a, b); i <= Math.max(a, b); i += 1) out.push(`site_${String(i).padStart(2, '0')}`);
+      } else out.push(tok);
+    }
+    return out;
+  };
   const argvKeys = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-  const envKeys = String(process.env.SITE_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const envKeys = expandKeys(process.env.SITE_KEYS);
   const only = [...new Set([...argvKeys, ...envKeys])];
   if (only.length) {
     const known = new Set(list.map((s) => s.key));

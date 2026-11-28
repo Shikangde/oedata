@@ -280,3 +280,16 @@ GitHub 的 schedule 在整点高峰会排队，延迟几分钟到十几分钟正
 - 日志两处都写：**本次使用的影片库一份**（就地排查）+ **独立日志库 `log` 一份**（`LOG_TURSO_DB_URL`，全局历史）；两个地址相同则自动去重只写一次。
 - `kind: data` 的库 `init-db` 会同时建影片表与日志表；`kind: log` 只建日志表。
 - 当前共 50 个工作流；以后加接口照 `site-50.yml` 复制、改 `SITE_KEYS` 与 `UPLOAD_TARGET` 即可。
+
+### 两个仓库怎么分（更新仓 / 全量仓）
+母版仓库同时含定时增量与 50 个单接口全量，正式部署建议拆成两个独立仓库：
+
+- **oetv-sync-update**：只有 `update.yml`（6 小时定时增量，遍历全部接口），config 用真实地址；
+- **oetv-sync-full**：只有 `site-01.yml…site-50.yml`（手动单接口全量，1–25→data，26–50→data2）。
+
+一键生成两个目录：
+```bash
+node scripts/make-two-repos.mjs                 # 输出到 ../oetv-sync-update 与 ../oetv-sync-full
+node scripts/make-two-repos.mjs --out-root ../repos
+```
+两个目录都是可直接 `git init` 推送的完整仓库，各自带 `仓库说明-*.md`。
