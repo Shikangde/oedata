@@ -473,7 +473,7 @@ async function fetchSource(src) {
         if (!item.fixed) srcFailures.push({ source: src.key, page: item.page, error: item.error });
       }
 
-      records.push(...batchRecords);
+      for (const rec of batchRecords) records.push(rec);
       const label = `${next}-${winEnd}`;
       let ok = true;
       if (batchRecords.length) {
@@ -623,8 +623,9 @@ for (const src of sources) {
     console.error(`[fail][${src.key}] 整源失败，继续下一源: ${message}`);
     r = { records: [], failures: [{ source: src.key, page: 0, error: message }], pagecount: 0, okPages: 0, categoryCounts: {}, hitSeen: 0, order: null, stopReason: '整源失败' };
   }
-  allRecords.push(...r.records);
-  failures.push(...r.failures);
+  // 逐条 push：展开运算符会把整个数组当成实参，几万条以上直接爆调用栈
+  for (const rec of r.records) allRecords.push(rec);
+  for (const f of r.failures) failures.push(f);
   totalPages += r.pagecount;
   sourceReports.push({
     key: src.key,
@@ -833,7 +834,7 @@ if (uploadCfg.mode === 'worker') {
     for (const t of targets) {
       const r = await uploadTurso(allRecords, t);
       agg.batches += r.batches;
-      agg.failures.push(...r.failures);
+      for (const f of r.failures) agg.failures.push(f);
       if (agg.pushed === 0) agg.pushed = r.pushed;
       agg.targets.push({ name: t.name, pushed: r.pushed, batches: r.batches, failures: r.failures.length });
     }

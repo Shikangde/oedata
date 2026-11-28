@@ -1,3 +1,5 @@
+> **1.5.0 修复**：全量采集跑完大量页（约 13 万条以上）时 `allRecords.push(...r.records)` 会因展开参数过多触发 `RangeError: Maximum call stack size exceeded`，已改为逐条 push。数据不会丢——崩溃发生在采集完成、汇总产物阶段，各窗口已提前入库。
+
 # oetv-sync-multi · 多接口增量更新（v1.2.4）
 
 遍历 **25 个 MacCMS 采集站接口**（`config.json` 里的 `sources`，可增删），每次只抓各自最新若干页，补新片、刷新已有片的剧集进度。
