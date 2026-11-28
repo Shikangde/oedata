@@ -178,6 +178,16 @@
       "kind": "data",
       "envUrl": "TURSO2_DB_URL",
       "envToken": "TURSO2_DB_AUTH_TOKEN"
+    },
+    "data3": {
+      "kind": "data",
+      "envUrl": "TURSO3_DB_URL",
+      "envToken": "TURSO3_DB_AUTH_TOKEN"
+    },
+    "log": {
+      "kind": "log",
+      "envUrl": "LOG_TURSO_DB_URL",
+      "envToken": "LOG_TURSO_DB_AUTH_TOKEN"
     }
   },
   "logging": {

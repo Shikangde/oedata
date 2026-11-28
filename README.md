@@ -164,32 +164,30 @@ MODE=incremental LATEST_PAGES=5 node scripts/fetch.mjs
 node scripts/lib/parse.test.mjs
 ```
 
-## 分类：全库统一分类 ID（v1.2.0 新增）
+## 分类：两层结构 大分类 → 小分类（v1.2.6 起）
 
-所有库、所有接口共用一份固定分类字典 `scripts/lib/category.mjs`，`id` 写死不可改：
+所有库、所有接口共用一份两层字典 `scripts/lib/category.mjs`，`id` 写死不可改：
 
-| id | 分类 | id | 分类 | id | 分类 |
-|---|---|---|---|---|---|
-| 1 | 动作片 | 13 | 纪录片 | 25 | 港台剧 |
-| 2 | 喜剧片 | 14 | 武侠片 | 26 | 日韩剧 |
-| 3 | 爱情片 | 15 | 古装片 | 27 | 欧美剧 |
-| 4 | 科幻片 | 16 | 惊悚片 | 28 | 海外剧 |
-| 5 | 恐怖片 | 17 | 灾难片 | 29 | 短剧 |
-| 6 | 剧情片 | 18 | 音乐片 | 30 | 动漫 |
-| 7 | 战争片 | 19 | 运动片 | 31 | 综艺 |
-| 8 | 悬疑片 | 20 | 家庭片 | 32 | 电影 |
-| 9 | 犯罪片 | 21 | 历史片 | 33 | 电视剧 |
-| 10 | 冒险片 | 22 | 儿童片 | 34 | 其他 |
-| 11 | 奇幻片 | 23 | 同性片 | 99 | 未分类 |
-| 12 | 动画片 | 24 | 国产剧 | | |
+| 大分类 | 小分类（id = 大类 ×100 + 序号） |
+| --- | --- |
+| 1 电影 | 101 动作片 · 102 喜剧片 · 103 爱情片 · 104 科幻片 · 105 恐怖片 · 106 剧情片 · 107 战争片 · 108 悬疑片 · 109 犯罪片 · 110 冒险片 · 111 奇幻片 · 112 动画电影 · 113 惊悚片 · 114 灾难片 · 115 家庭片 · 116 历史片 · 117 儿童片 · 118 武侠片 · 119 古装片 · 120 同性片 · 121 西部片 |
+| 2 电视剧 | 201 国产剧 · 202 港台剧 · 203 日韩剧 · 204 欧美剧 · 205 海外剧 |
+| 3 短剧 | 301 女频恋爱 · 302 言情总裁 · 303 重生民国 · 304 年代穿越 · 305 现代都市 · 306 反转爽剧 · 307 古装仙侠 · 308 脑洞悬疑 · 309 战神 · 310 豪门 · 311 宫斗 · 312 权谋 · 313 女性成长 · 314 刑侦 · 315 商战 · 316 求生 · 317 玄幻 · 318 赘婿 · 319 擦边短剧 |
+| 4 动漫 | 401 国产动漫 · 402 日韩动漫 · 403 欧美动漫 · 404 港台动漫 · 405 海外动漫 · 406 AI漫剧 · 407 动态漫 · 408 有声动漫 · 409 动漫电影 · 410 里番 |
+| 5 综艺 | 501 大陆综艺 · 502 日韩综艺 · 503 港台综艺 · 504 欧美综艺 · 505 海外综艺 · 506 真人秀 |
+| 6 纪录片 | 601 纪录片 |
+| 7 体育 | 701 篮球 · 702 足球 · 703 台球斯诺克 · 704 其他赛事 |
+| 8 伦理 | 801 港台三级 · 802 韩国伦理 · 803 日本伦理 · 804 西方伦理 · 805 伦理片 |
+| 9 写真 | 901 写真 · 902 热舞 |
+| 10 音乐 | 1001 演唱会 · 1002 音乐片 |
 
-- 建表时自动写入 `vod_categories`（37 条，幂等 upsert），不用手工维护。
-- 已追加：**35 伦理片**（伦理、日韩伦理、欧美伦理、港台三级、成人片等 7 种写法都归到这里）、**36 写真**（写真/热舞类）。分类 id 只能往后追加，1–34 已上线不再改动。
-- 是否入库这类影片由 `config.json` 的 `fetch.filterAdult` 控制：默认 `false`（入库并归到 35/36）；设成 `true` 时，命中成人关键词的记录会在采集阶段直接丢弃，35/36 就会一直是空的。
-- `vod_items` 增加 `category_id`、`category_name` 两列，值由 `resolveCategory(type_name)` 归一：去空白、去括号、去「电影/片/剧/电视剧/连续剧」尾缀，再按别名表长词优先匹配。
-- `vod_item_sources` 保留源站原始的 `type_id` / `type_name`，方便溯源对不上号时回查。
-- 复合写法自动拆段：`电视剧/国产剧` → 24 国产剧，`电影,动作片` → 1 动作片，`综艺/真人秀` → 31 综艺；`电影`/`电视剧` 这类大类会让位给同一串里更具体的分类。
-- 前端/API 直接按 `WHERE category_id = 1` 查，换库不用改任何逻辑。
+**没有「其他」「未分类」**：预告片、影视解说、资讯、短片这类栏目不进任何分类，影片的 `category_id` / `big_id` 留空，前端不展示。
+
+- 建表时自动写入 `vod_categories`（85 条 = 10 大 + 75 小，幂等 upsert），字段 `id / parent_id / name / slug / sort_order`，`parent_id = 0` 就是大分类。
+- `vod_items` 存三层信息：`big_id`（大分类）+ `category_id`（小分类 id，0 表示源站只给到大类）+ `category_name`。
+- 归一由 `resolveCategory(type_name)` 完成：去空白/括号/尾缀，再按别名表长词优先匹配；复合写法 `电视剧/国产剧`、`电影,动作片` 拆段后取更具体的那个。
+- 源站只给大类词（电影 / 动漫 / 电视剧 / 综艺…）时，`sub_id = 0`，影片归到大分类本身。
+- 前端按大类查：`WHERE big_id = 4`（动漫）；按小类查：`WHERE category_id = 401`（国产动漫）。
 
 体检哪些接口提供哪些分类（不写库，随便跑）：
 
@@ -198,7 +196,39 @@ node scripts/probe-categories.mjs                 # 全部接口
 node scripts/probe-categories.mjs site_01 site_02 # 指定接口
 ```
 
-结果落在 `out/categories-probe.json` 和 `out/categories-probe.md`：每个接口的分类条目数、每条源站叫法归到了哪个固定 id、哪些固定分类当前没有任何接口提供。
+### 源站分类字典表 `source_categories`（v1.2.5 新增，v1.2.6 改为两层）
+
+上面是「我们自己的分类」，`source_categories` 存「每个源站自己怎么叫」，全量抓下来长期留在库里，两个用途：
+
+1. 某些站（`api_mac10` 系）的 `videolist` 只给 `type_id` 不给 `type_name`，采集时用这张表把 id 反查成名字；
+2. 前端想按源站原生栏目筛选（比如某站的「AI漫剧」），直接查这张表。
+
+```bash
+node scripts/sync-source-categories.mjs                 # 全部接口，幂等 upsert
+node scripts/sync-source-categories.mjs site_01 site_02 # 只跑指定接口
+node scripts/sync-source-categories.mjs --dry           # 只打印不写库
+node scripts/export-categories.mjs                      # 导出 out/source_categories.csv + out/分类对照表.md（大→小→各站栏目全列出）
+```
+
+- 表结构：主键 `source_key + type_id`，字段 `source_name / type_name / big_id / big_name / sub_id / sub_name / category_id / category_name / excluded / sort_order / updated_at`。
+- `excluded = 1` 表示该栏目明确不归分类（预告/资讯/其他），只为反查名字保留。
+- 取数优先级：`ac=list` 的 `class[]`（最全）→ `ac=list` 的 `list[]` → `videolist` 首页去重 → 已采集数据回填。
+- 请求带 3 次退避重试；某个源站整体 503 时只跳过它，其余照常入库。
+- 定时任务里单独一步「同步源站分类字典」，`continue-on-error: true`，失败不影响主采集。
+- 当前实测（2026-11-28 清库重建后）：859 条 / 18 个接口，其中归入分类 814 条、不归分类 45 条；豆瓣（site_11）、360、魔都、如意、iKun、快车、樱花 7 个源站当前 503 未连通。
+
+## 单接口全量工作流（v1.2.7 新增）
+
+`.github/workflows/site-01.yml` … `site-30.yml` 共 30 个工作流，**一个工作流只采一个接口，全部仅手动触发（workflow_dispatch），不含任何定时 schedule**，用于按需对单个源做全量补采。
+
+- 每个 yml 的 `SITE_KEYS: site_XX` 决定采集哪个接口；改这一行即可换源，也支持逗号分隔多个。
+- 接口地址统一在 `config.example.json` 的 `sources` 里管理：当前 30 条全部是 `https://AAAAAA.COM` 占位，替换成真实地址后即可在 Actions 页手动运行。
+- 运行参数：`pageLimit`（0=全量，1-3=试跑）、`uploadMode`（turso/none）。
+- `fetch.mjs` 支持 `SITE_KEYS=site_01 node scripts/fetch.mjs` 或 `node scripts/fetch.mjs site_01` 只跑指定源；占位地址会打印 `[skip]` 并正常结束，不发无效请求。
+- **每个工作流存哪个库**：yml 的 `env` 段有一行 `UPLOAD_TARGET: data`，可改成 `data2` / `data3` / `none`；也可以在该接口的 `sources[].target` 里指定。
+- 库清单在 `config.example.json` 的 `targets`（`data`→`TURSO_DB_URL`、`data2`→`TURSO2_DB_URL`、`data3`→`TURSO3_DB_URL`）。新库要先建表：`node scripts/init-db.mjs --target data2` 或 `--all-targets`。
+- 完整对照表与新增第 31 个接口的步骤见仓库根目录 **`单接口工作流管理.md`**。
+- 原 `update.yml`（6 小时多接口增量定时）保持不变；这 30 个工作流不设定时。
 
 ## 上传目标：数据写进哪个库（v1.1.0 新增）
 
@@ -239,3 +269,14 @@ GitHub 的 schedule 在整点高峰会排队，延迟几分钟到十几分钟正
 
 **Q：想让两个任务并行跑？**
 本任务和 `oetv-sync-single` 是两个独立仓库，天然并行，互不影响。同类任务内部加了 `concurrency` 锁，不会叠跑。
+
+### 多仓库 / 多数据库
+- 数据要写到多个库：工作流 env 的 `UPLOAD_TARGET` 写 `data2`，或 `data,data2` 双写，或 `all`、`none`。
+- 要把接口拆到多个 GitHub 仓库：`node scripts/make-repo-pack.mjs --name oetv-sync-a --range 1-10 --target data --out ../oetv-sync-a`，生成的目录是可直接推送的完整仓库（每仓只需 `TURSO_DB_URL`/`TURSO_DB_AUTH_TOKEN` 两个 secret）。
+- 完整步骤见 **`多仓库与多数据库操作.md`**。
+
+### 库与日志的分配规则（当前口径）
+- 接口 **1–25** → 数据库 `data`，接口 **26–50** → 数据库 `data2`（写在各 `site-XX.yml` 的 `UPLOAD_TARGET`）。
+- 日志两处都写：**本次使用的影片库一份**（就地排查）+ **独立日志库 `log` 一份**（`LOG_TURSO_DB_URL`，全局历史）；两个地址相同则自动去重只写一次。
+- `kind: data` 的库 `init-db` 会同时建影片表与日志表；`kind: log` 只建日志表。
+- 当前共 50 个工作流；以后加接口照 `site-50.yml` 复制、改 `SITE_KEYS` 与 `UPLOAD_TARGET` 即可。

@@ -38,20 +38,53 @@ const cfg = JSON.parse(fs.readFileSync(path.join(root, cfgFile), 'utf8'));
 
 // 采集来源：优先 cfg.sources 数组；兼容旧的单 cfg.source。
 // 环境变量 SOURCE_KEY / SOURCE_NAME / SOURCE_BASE_URL 覆盖第一个源（兼容既有用法）。
+// 单接口过滤：CLI 位置参数（node scripts/fetch.mjs site_01 site_02）或 SITE_KEYS 环境变量（逗号分隔）。
+// 占位地址 AAAAAA.COM 视为「尚未配置」：跳过且不算失败，方便 30 个单接口 workflow 先铺骨架。
+const PLACEHOLDER_RE = /AAAAAA\.COM/i;
 function resolveSources() {
   const rawArr = Array.isArray(cfg.sources) && cfg.sources.length
     ? cfg.sources
     : (cfg.source ? [cfg.source] : []);
-  return rawArr
+  let list = rawArr
     .map((s, i) => ({
       key: (i === 0 ? process.env.SOURCE_KEY : undefined) || s.key || `src${i + 1}`,
       name: (i === 0 ? process.env.SOURCE_NAME : undefined) || s.name || s.key || `来源${i + 1}`,
       baseUrl: ((i === 0 ? process.env.SOURCE_BASE_URL : undefined) || s.baseUrl || '').replace(/\/+$/, ''),
+      // 该接口的数据写进哪个库（config.targets 里的名字）；留空跟随 UPLOAD_TARGET
+      target: String(s.target || '').trim(),
     }))
     .filter((s) => s.baseUrl);
+
+  const argvKeys = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+  const envKeys = String(process.env.SITE_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const only = [...new Set([...argvKeys, ...envKeys])];
+  if (only.length) {
+    const known = new Set(list.map((s) => s.key));
+    const missing = only.filter((k) => !known.has(k));
+    if (missing.length) {
+      console.error(`[abort] config 里找不到这些接口 key: ${missing.join(', ')}（可用 key：${[...known].join(', ')}）`);
+      process.exit(2);
+    }
+    const before = list.length;
+    list = list.filter((s) => only.includes(s.key));
+    console.log(`[filter] 只跑指定接口 ${only.join(', ')}（${list.length}/${before}）`);
+  }
+
+  const placeholders = list.filter((s) => PLACEHOLDER_RE.test(s.baseUrl));
+  if (placeholders.length) {
+    for (const s of placeholders) {
+      console.warn(`[skip] ${s.key} ${s.name} 仍是占位地址 ${s.baseUrl}，请先在 ${cfgFile} 把该接口 baseUrl 换成真实地址`);
+    }
+    list = list.filter((s) => !PLACEHOLDER_RE.test(s.baseUrl));
+  }
+  return { list, placeholderCount: placeholders.length };
 }
-const sources = resolveSources();
+const { list: sources, placeholderCount } = resolveSources();
 if (sources.length === 0) {
+  if (placeholderCount > 0) {
+    console.log(`[done] 目标接口都是占位地址（AAAAAA.COM），本次不采集。替换 ${cfgFile} 中对应 baseUrl 后再手动运行该 workflow。`);
+    process.exit(0);
+  }
   console.error('[abort] 未配置任何采集来源（config.sources 或 config.source）');
   process.exit(1);
 }
@@ -182,6 +215,57 @@ function writeFailures(pages, uploadFailures) {
   );
 }
 
+// 读取源站分类字典（ac=list 里的 class 数组）：type_id → type_name。
+// 有些站（如 api_mac10 系）的 videolist 记录不带 type_name，只剩 type_id，
+// 靠这份字典才能把影片归到固定分类。任何失败都返回空 Map，不影响采集。
+// 库里的源站分类字典（source_categories）先读一次，作为离线兜底：
+// 某个接口 ac=list 临时 503 时，照样能把 type_id 反查成分类名。
+let __catDict = null;
+async function readCategoryDict() {
+  if (__catDict) return __catDict;
+  __catDict = new Map();
+  const url = process.env.TURSO_DB_URL;
+  const token = process.env.TURSO_DB_AUTH_TOKEN;
+  if (!url || !token) return __catDict;
+  try {
+    const c = new TursoClient({ url, authToken: token, timeoutMs: 15000, retries: 2 });
+    const rows = await c.query('SELECT source_key, type_id, type_name FROM source_categories');
+    for (const r of rows) {
+      if (r.type_name) __catDict.set(`${r.source_key}|${r.type_id}`, r.type_name);
+    }
+    if (__catDict.size) console.log(`[class] 库内分类字典 ${__catDict.size} 条`);
+  } catch (err) {
+    console.warn(`[class] 读库内分类字典失败（忽略）: ${err.message}`);
+  }
+  return __catDict;
+}
+
+async function loadClassMap(src) {
+  const map = new Map();
+  // ① 先铺库里的（离线兜底）
+  const dict = await readCategoryDict();
+  for (const [k, name] of dict) {
+    const [key, typeId] = k.split('|');
+    if (key === src.key && typeId) map.set(typeId, name);
+  }
+  // ② 再用源站实时 ac=list 覆盖/补充
+  try {
+    const base = String(src.baseUrl).replace(/\/+$/, '');
+    const sep = /(\.php|\.html?|\.json)$/i.test(base) ? '?' : '/?';
+    const data = await fetchJson(`${base}${sep}ac=list`);
+    const arr = Array.isArray(data.class) ? data.class : (Array.isArray(data.list) ? data.list : []);
+    for (const c of arr) {
+      const id = String(c.type_id ?? c.type_id_1 ?? '');
+      const name = String(c.type_name ?? '').trim();
+      if (id && name && !map.has(id)) map.set(id, name);
+    }
+  } catch {
+    return map;
+  }
+  if (map.size) console.log(`[class][${src.key}] 分类字典 ${map.size} 项（库 ${dict.size ? '有兜底' : '无兜底'}）`);
+  return map;
+}
+
 // 抓取单个来源：探测排序方向 → 从最新端翻页；增量按历史边界自动停止，全量并发断点续爬。单源失败不影响其他源。
 async function fetchSource(src) {
   const records = [];
@@ -198,6 +282,7 @@ async function fetchSource(src) {
   let orderInfo = { order: 'desc', latestPage: 1, oldestPage: 0, basis: 'fallback' };
   let stopReason = '';
   console.log(`[source] ${src.name} (${src.key}) ${src.baseUrl}`);
+  const classMap = await loadClassMap(src);
 
   const empty = () => ({ records, failures: srcFailures, pagecount: 0, okPages, categoryCounts, hitSeen, order: orderInfo, stopReason });
 
@@ -251,9 +336,12 @@ async function fetchSource(src) {
       let totalItem = 0;
       for (const item of list) {
         const rec = mapVod(item, src.key, src.name);
+        if (!rec.type_name && classMap.size) rec.type_name = classMap.get(String(rec.type_id)) || '';
         const cat = resolveCategory(rec.type_name);
-        rec.category_id = cat.id;
-        rec.category_name = cat.name;
+        rec.big_id = cat ? cat.big_id : null;
+        rec.big_name = cat ? cat.big_name : null;
+        rec.category_id = cat ? (cat.sub_id || cat.big_id) : null;
+        rec.category_name = cat ? (cat.sub_name || cat.big_name) : null;
         if (fetchCfg.filterAdult && isAdult(rec.type_name)) continue;
         if (!matchCategory(rec.type_name)) continue;
         if (!rec.vod_id) continue;
@@ -304,9 +392,12 @@ async function fetchSource(src) {
           const pageSeen = new Set();
           for (const item of list) {
             const rec = mapVod(item, src.key, src.name);
+            if (!rec.type_name && classMap.size) rec.type_name = classMap.get(String(rec.type_id)) || '';
             const cat = resolveCategory(rec.type_name);
-            rec.category_id = cat.id;
-            rec.category_name = cat.name;
+            rec.big_id = cat ? cat.big_id : null;
+            rec.big_name = cat ? cat.big_name : null;
+            rec.category_id = cat ? (cat.sub_id || cat.big_id) : null;
+            rec.category_name = cat ? (cat.sub_name || cat.big_name) : null;
             if (fetchCfg.filterAdult && isAdult(rec.type_name)) continue;
             if (!matchCategory(rec.type_name)) continue;
             if (!rec.vod_id) continue;
@@ -540,13 +631,25 @@ async function uploadTurso(records, target) {
 }
 
 let uploadResult = { pushed: 0, batches: 0, failures: [], targets: [] };
+// 本次实际写入的影片库（runlog 要往每个库各写一份日志）
+let uploadTargets = [];
 if (uploadCfg.mode === 'worker') {
   uploadResult = await uploadToWorker(allRecords);
 } else if (uploadCfg.mode === 'd1-rest') {
   uploadResult = await uploadD1Rest(allRecords);
 } else if (uploadCfg.mode === 'turso') {
-  // 多目标：按 UPLOAD_TARGET 决定写一个还是多个库（config.targets 定义凭证来源）
-  const targets = resolveTargets(cfg, process.env);
+  // 多目标：按 UPLOAD_TARGET 决定写一个还是多个库（config.targets 定义凭证来源）。
+  // 优先级：环境变量 UPLOAD_TARGET（workflow 里写死的那行）> 单接口的 source.target > config.upload.target > data
+  const onlySrcTarget = sources.length === 1 ? (sources[0].target || '') : '';
+  const effectiveTarget = String(process.env.UPLOAD_TARGET || '').trim()
+    || onlySrcTarget
+    || String(cfg.upload?.target || '').trim()
+    || 'data';
+  if (!process.env.UPLOAD_TARGET) {
+    console.log(`[upload] UPLOAD_TARGET 未设置，使用 ${effectiveTarget}${onlySrcTarget ? '（来自该接口的 target 配置）' : ''}`);
+  }
+  const targets = resolveTargets(cfg, { ...process.env, UPLOAD_TARGET: effectiveTarget });
+  uploadTargets = targets;
   if (targets.length === 0) {
     console.log('[upload] 没有可用目标，跳过写入');
   }
@@ -628,18 +731,41 @@ async function writeRunLog() {
     console.log('[runlog] LOG_TO_DB=false，跳过日志落库');
     return;
   }
-  const logUrl = (process.env.LOG_TURSO_DB_URL || uploadCfg.tursoUrl || '').trim();
-  const logToken = (process.env.LOG_TURSO_DB_AUTH_TOKEN || uploadCfg.tursoToken || '').trim();
-  if (!logUrl || !logToken) {
-    console.warn('[runlog] 无日志库凭证（LOG_TURSO_DB_URL 或 TURSO_DB_URL），跳过日志落库');
+  // 日志写两份来源：① 本次写入的每个影片库各一份；② 独立日志库（config.targets 里 kind:log）一份。
+  const normU = (u) => String(u || '').trim().replace(/\/+$/, '').replace(/^libsql:/, 'https:');
+  const dests = [];
+  for (const t of uploadTargets) dests.push({ label: `影片库[${t.name}]`, url: t.url, token: t.token });
+  const logDef = (cfg.targets || {}).log;
+  if (logDef) {
+    const u = String(logDef.url || (logDef.envUrl ? process.env[logDef.envUrl] : '') || '').trim();
+    const tk = String(logDef.token || (logDef.envToken ? process.env[logDef.envToken] : '') || '').trim();
+    if (u && tk) dests.push({ label: '日志库[log]', url: u, token: tk });
+    else console.warn('[runlog] 独立日志库 log 凭证未配置，跳过这一份');
+  } else {
+    const u = (process.env.LOG_TURSO_DB_URL || '').trim();
+    const tk = (process.env.LOG_TURSO_DB_AUTH_TOKEN || '').trim();
+    if (u && tk) dests.push({ label: '日志库[LOG_TURSO_DB_URL]', url: u, token: tk });
+  }
+  // 同一物理库只写一次
+  const uniq = [];
+  const seen = new Set();
+  for (const d of dests) {
+    const k = normU(d.url);
+    if (!k || seen.has(k)) continue;
+    seen.add(k); uniq.push(d);
+  }
+  if (uniq.length === 0) {
+    console.warn('[runlog] 没有可写的日志目标（无影片库且无独立日志库），跳过日志落库');
     return;
   }
   const runId = process.env.RUN_ID || null;
   const job = process.env.JOB_NAME || 'multi-update';
+  let okCount = 0;
+  for (const dest of uniq) {
   try {
     const client = new TursoClient({
-      url: logUrl,
-      authToken: logToken,
+      url: dest.url,
+      authToken: dest.token,
       timeoutMs: fetchCfg.timeoutMs,
       retries: fetchCfg.retries,
       retryDelayMs: fetchCfg.retryDelayMs,
@@ -669,14 +795,17 @@ async function writeRunLog() {
         .join(' | ') || null,
     });
     const n = await recordResults(client, { runId, job, mode }, sourceReports);
-    console.log(`[runlog] 已写入日志库：sync_runs 1 行（status=${status} exit=${exitCode}），sync_results ${n} 行`);
+    okCount += 1;
+    console.log(`[runlog] ${dest.label} 已写入：sync_runs 1 行（status=${status} exit=${exitCode}），sync_results ${n} 行`);
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
-    console.warn(`[runlog] 日志落库失败（不影响主任务）: ${msg}`);
+    console.warn(`[runlog] ${dest.label} 日志落库失败（不影响主任务）: ${msg}`);
     if (/no such table/i.test(msg)) {
-      console.warn('[runlog] 提示：先执行 node scripts/init-db.mjs 建表');
+      console.warn('[runlog] 提示：先执行 node scripts/init-db.mjs 建表（影片库会自动带日志表）');
     }
   }
+  }
+  console.log(`[runlog] 日志落库完成：${okCount}/${uniq.length} 个目标成功`);
 }
 
 await writeRunLog();

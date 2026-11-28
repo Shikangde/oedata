@@ -33,6 +33,11 @@ export function resolveTargets(config, env = process.env) {
   for (const name of wanted) {
     const d = defs[name];
     if (!d) throw new Error(`UPLOAD_TARGET 里的 "${name}" 在 config.targets 中不存在`);
+    // kind:log 的库只装日志表，不能当影片写入目标（日志由 fetch 的 runlog 段单独写）
+    if (String(d.kind || 'data') === 'log') {
+      if (raw.toLowerCase() !== 'all') console.warn(`[targets] "${name}" 是日志库（kind:log），跳过影片写入`);
+      continue;
+    }
     const url = String(d.url || (d.envUrl ? env[d.envUrl] : '') || '').trim();
     const token = String(d.token || (d.envToken ? env[d.envToken] : '') || '').trim();
     if (!url || !token) {

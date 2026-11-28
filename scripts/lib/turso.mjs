@@ -97,7 +97,7 @@ function chunk(arr, size) {
   return out;
 }
 
-const ITEM_COLUMNS = ['name', 'name_norm', 'pic', 'type_name', 'category_id', 'category_name', 'year', 'area', 'remarks', 'en', 'actor', 'director', 'blurb'];
+const ITEM_COLUMNS = ['name', 'name_norm', 'pic', 'type_name', 'big_id', 'big_name', 'category_id', 'category_name', 'year', 'area', 'remarks', 'en', 'actor', 'director', 'blurb'];
 
 function itemParams(rec) {
   return ITEM_COLUMNS.map((c) => rec[c] ?? null);
@@ -154,7 +154,7 @@ export async function syncRecords(client, records) {
     `INSERT INTO vod_items (${ITEM_COLUMNS.join(', ')}, synced_at) ` +
     `VALUES (${ITEM_COLUMNS.map(() => '?').join(', ')}, datetime('now')) ` +
     `ON CONFLICT(name_norm) DO UPDATE SET ` +
-    `pic=excluded.pic, type_name=excluded.type_name, category_id=excluded.category_id, category_name=excluded.category_name, year=excluded.year, area=excluded.area, ` +
+    `pic=excluded.pic, type_name=excluded.type_name, big_id=excluded.big_id, big_name=excluded.big_name, category_id=excluded.category_id, category_name=excluded.category_name, year=excluded.year, area=excluded.area, ` +
     `remarks=excluded.remarks, en=excluded.en, actor=excluded.actor, director=excluded.director, ` +
     `blurb=excluded.blurb, synced_at=datetime('now')`;
   for (const group of chunk(upsertItems, client.batchSize)) {
