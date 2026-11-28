@@ -1,0 +1,111 @@
+# 多接口更新 01-25：只跑接口 01-25（SITE_KEYS 限定），只抓各自最新若干页，
+# 补新片 + 刷新已有片的剧集进度。影片数据写影片库；运行日志与每源结果写日志库
+# （LOG_TURSO_DB_URL）。
+name: 多接口更新 01-25
+
+on:
+  schedule:
+    # UTC，每 6 小时 → 北京时间 08:00 / 14:00 / 20:00 / 次日 02:00
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      latestPages:
+        description: 每个接口抓取最新多少页
+        type: string
+        default: '5'
+      uploadMode:
+        description: 影片数据写入通道
+        type: choice
+        default: turso
+        options:
+          - turso
+          - none
+      pageLimit:
+        description: 每个接口最多抓几页（0=按 LATEST_PAGES 正常跑，填 1-2 可用于试跑）
+        type: string
+        default: '0'
+      flushPages:
+        description: 每多少页上传一次（默认 100）
+        type: string
+        default: '100'
+
+concurrency:
+  # 同一任务不叠跑：上一轮没结束，这一轮排队等待
+  group: vod-multi-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 多接口增量更新
+        env:
+          MODE: incremental
+          SITE_KEYS: site_01-site_25
+          JOB_NAME: multi-update-01-25
+          LATEST_PAGES: ${{ github.event.inputs.latestPages || '5' }}
+          PAGE_LIMIT: ${{ github.event.inputs.pageLimit || '0' }}
+          PAGE_FLUSH: ${{ github.event.inputs.flushPages || '100' }}
+          UPLOAD_MODE: ${{ github.event.inputs.uploadMode || 'turso' }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_TRIGGER: ${{ github.event_name }}
+          RUN_REPO: ${{ github.repository }}
+          RUN_ACTOR: ${{ github.actor }}
+          # 本段接口的库凭证（config 里 target 指向库里对应变量名）
+          t1: ${{ secrets.t1 }}
+          tk1: ${{ secrets.tk1 }}
+          t2: ${{ secrets.t2 }}
+          tk2: ${{ secrets.tk2 }}
+          t3: ${{ secrets.t3 }}
+          tk3: ${{ secrets.tk3 }}
+          t4: ${{ secrets.t4 }}
+          tk4: ${{ secrets.tk4 }}
+          t5: ${{ secrets.t5 }}
+          tk5: ${{ secrets.tk5 }}
+          # 写哪个库：由 config.json 每条 sources[].target 决定（t1…t10），默认 t1
+          UPLOAD_TARGET: ${{ secrets.UPLOAD_TARGET || 't1' }}
+          # 日志/结果库
+          LOG_TURSO_DB_URL: ${{ secrets.LOG_TURSO_DB_URL }}
+          LOG_TURSO_DB_AUTH_TOKEN: ${{ secrets.LOG_TURSO_DB_AUTH_TOKEN }}
+          D1_ACCOUNT_ID: ${{ secrets.D1_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          D1_API_TOKEN: ${{ secrets.D1_API_TOKEN }}
+          IMPORT_ENDPOINT: ${{ secrets.IMPORT_ENDPOINT }}
+          IMPORT_TOKEN: ${{ secrets.IMPORT_TOKEN }}
+          IMPORT_BATCH_SIZE: ${{ secrets.IMPORT_BATCH_SIZE || '500' }}
+        run: node scripts/fetch.mjs
+
+      # 分类字典单独一步：抓每个接口的全部分类栏目写 source_categories，
+      # 失败（源站 503）不拖累主采集，所以 continue-on-error。
+      - name: 同步源站分类字典
+        continue-on-error: true
+        env:
+          t1: ${{ secrets.t1 }}
+          tk1: ${{ secrets.tk1} }
+          t2: ${{ secrets.t2 }}
+          tk2: ${{ secrets.tk2} }
+          t3: ${{ secrets.t3 }}
+          tk3: ${{ secrets.tk3} }
+          t4: ${{ secrets.t4 }}
+          tk4: ${{ secrets.tk4} }
+          t5: ${{ secrets.t5 }}
+          tk5: ${{ secrets.tk5} }
+        run: node scripts/sync-source-categories.mjs
+
+      - name: 上传产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-01-25-output
+          path: out/
+          retention-days: 14
+          if-no-files-found: ignore

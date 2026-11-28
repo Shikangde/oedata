@@ -113,76 +113,91 @@ function itemParams(rec) {
 export async function syncRecords(client, records) {
   if (records.length === 0) return { items: 0, sources: 0, batches: 0 };
 
-  // 1. 现有主表映射
-  const existing = await client.query('SELECT id, name_norm FROM vod_items');
-  const itemMap = new Map();
-  for (const r of existing) itemMap.set(r.name_norm, r.id);
-
-  const sourceRows = [];
-  const seenSource = new Set();
-  const upsertItems = [];
-
+  // 1) 本批去重（同一次里 source_key + vod_id 只留一条）
+  const rows = [];
+  const seen = new Set();
   for (const rec of records) {
     if (!rec.name_norm || !rec.vod_id) continue;
-    const sourceKey = rec.source_key;
-    const sourceDupKey = `${sourceKey}::${rec.vod_id}`;
-    if (seenSource.has(sourceDupKey)) continue;
-    seenSource.add(sourceDupKey);
-
-    let itemId = itemMap.get(rec.name_norm);
-    if (itemId == null) {
-      itemId = `local_${upsertItems.length}`;
-      itemMap.set(rec.name_norm, itemId);
-    }
-    upsertItems.push(rec);
-    sourceRows.push({
-      itemId,
-      source_key: sourceKey,
-      source_name: rec.source_name ?? null,
-      vod_id: rec.vod_id,
-      type_id: rec.type_id ?? null,
-      type_name: rec.type_name ?? null,
-      play_from: rec.play_from ?? null,
-      episodes_json: rec.episodes_json ?? null,
-    });
+    const dup = `${rec.source_key}::${rec.vod_id}`;
+    if (seen.has(dup)) continue;
+    seen.add(dup);
+    rows.push(rec);
   }
+  if (rows.length === 0) return { items: 0, sources: 0, batches: 0 };
 
   let batches = 0;
 
-  // 2. 主表 upsert：新片插入，已存在片更新可变字段
+  // 2) 只查本批涉及的 name_norm（不再全表扫描）
+  const norms = [...new Set(rows.map((r) => r.name_norm))];
+  const itemMap = new Map();
+  for (const group of chunk(norms, 100)) {
+    const res = await client.query(
+      `SELECT id, name_norm FROM vod_items WHERE name_norm IN (${group.map(() => '?').join(',')})`,
+      group
+    );
+    for (const r of res) itemMap.set(r.name_norm, r.id);
+  }
+
+  // 3) 主表 upsert：内容有变化才更新（没变就 0 行写入）
   const itemSql =
     `INSERT INTO vod_items (${ITEM_COLUMNS.join(', ')}, synced_at) ` +
     `VALUES (${ITEM_COLUMNS.map(() => '?').join(', ')}, datetime('now')) ` +
     `ON CONFLICT(name_norm) DO UPDATE SET ` +
     `pic=excluded.pic, type_name=excluded.type_name, big_id=excluded.big_id, big_name=excluded.big_name, category_id=excluded.category_id, category_name=excluded.category_name, year=excluded.year, area=excluded.area, ` +
     `remarks=excluded.remarks, en=excluded.en, actor=excluded.actor, director=excluded.director, ` +
-    `blurb=excluded.blurb, synced_at=datetime('now')`;
-  for (const group of chunk(upsertItems, client.batchSize)) {
+    `blurb=excluded.blurb, synced_at=excluded.synced_at ` +
+    `WHERE vod_items.pic IS NOT excluded.pic ` +
+    `OR vod_items.type_name IS NOT excluded.type_name ` +
+    `OR vod_items.big_id IS NOT excluded.big_id ` +
+    `OR vod_items.big_name IS NOT excluded.big_name ` +
+    `OR vod_items.category_id IS NOT excluded.category_id ` +
+    `OR vod_items.category_name IS NOT excluded.category_name ` +
+    `OR vod_items.year IS NOT excluded.year ` +
+    `OR vod_items.area IS NOT excluded.area ` +
+    `OR vod_items.remarks IS NOT excluded.remarks ` +
+    `OR vod_items.en IS NOT excluded.en ` +
+    `OR vod_items.actor IS NOT excluded.actor ` +
+    `OR vod_items.director IS NOT excluded.director ` +
+    `OR vod_items.blurb IS NOT excluded.blurb`;
+  for (const group of chunk(rows, client.batchSize)) {
     await client.batch(group.map((rec) => ({ sql: itemSql, args: itemParams(rec) })));
     batches += 1;
   }
 
-  // 3. 回查主表，回填真实 item_id
-  const after = await client.query('SELECT id, name_norm FROM vod_items');
-  const afterMap = new Map();
-  for (const r of after) afterMap.set(r.name_norm, r.id);
-  const localToNorm = new Map();
-  for (const [norm, id] of itemMap) {
-    if (String(id).startsWith('local_')) localToNorm.set(id, norm);
-  }
-  for (const row of sourceRows) {
-    if (String(row.itemId).startsWith('local_')) {
-      const norm = localToNorm.get(row.itemId);
-      row.itemId = afterMap.get(norm) ?? row.itemId;
-    }
+  // 4) 回填新插入行的真实 id（只查本批里还缺 id 的）
+  const missing = norms.filter((n) => !itemMap.has(n));
+  for (const group of chunk(missing, 100)) {
+    const res = await client.query(
+      `SELECT id, name_norm FROM vod_items WHERE name_norm IN (${group.map(() => '?').join(',')})`,
+      group
+    );
+    for (const r of res) itemMap.set(r.name_norm, r.id);
   }
 
-  // 4. 源映射 upsert：冲突即覆盖最新线路与剧集
+  // 5) 源映射 upsert：同样只在变化时写
+  const sourceRows = rows.map((rec) => ({
+    itemId: itemMap.get(rec.name_norm) ?? null,
+    source_key: rec.source_key,
+    source_name: rec.source_name ?? null,
+    vod_id: rec.vod_id,
+    type_id: rec.type_id ?? null,
+    type_name: rec.type_name ?? null,
+    play_from: rec.play_from ?? null,
+    episodes_json: rec.episodes_json ?? null,
+  })).filter((r) => r.itemId != null);
+
   const sourceSql =
     `INSERT INTO vod_item_sources (item_id, source_key, source_name, vod_id, type_id, type_name, play_from, episodes_json, synced_at) ` +
     `VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now')) ` +
     `ON CONFLICT(source_key, vod_id) DO UPDATE SET ` +
-    `type_id=excluded.type_id, type_name=excluded.type_name, play_from=excluded.play_from, episodes_json=excluded.episodes_json, synced_at=datetime('now')`;
+    `item_id=excluded.item_id, source_name=excluded.source_name, type_id=excluded.type_id, type_name=excluded.type_name, ` +
+    `play_from=excluded.play_from, episodes_json=excluded.episodes_json, synced_at=excluded.synced_at ` +
+    `WHERE vod_item_sources.item_id IS NOT excluded.item_id ` +
+    `OR vod_item_sources.source_name IS NOT excluded.source_name ` +
+    `OR vod_item_sources.type_id IS NOT excluded.type_id ` +
+    `OR vod_item_sources.type_name IS NOT excluded.type_name ` +
+    `OR vod_item_sources.play_from IS NOT excluded.play_from ` +
+    `OR vod_item_sources.episodes_json IS NOT excluded.episodes_json`;
   for (const group of chunk(sourceRows, client.batchSize)) {
     await client.batch(
       group.map((row) => ({
@@ -193,10 +208,20 @@ export async function syncRecords(client, records) {
     batches += 1;
   }
 
-  // 5. 重算 source_count
-  await client.batch([
-    { sql: `UPDATE vod_items SET source_count = (SELECT COUNT(*) FROM vod_item_sources s WHERE s.item_id = vod_items.id)` },
-  ]);
+  // 6) source_count 只对本批涉及的影片重算（不再全表 UPDATE）
+  const ids = [...new Set(sourceRows.map((r) => r.itemId))];
+  for (const group of chunk(ids, 100)) {
+    await client.batch([
+      {
+        sql:
+          `UPDATE vod_items SET source_count = (SELECT COUNT(*) FROM vod_item_sources s WHERE s.item_id = vod_items.id) ` +
+          `WHERE id IN (${group.map(() => '?').join(',')}) ` +
+          `AND source_count IS NOT (SELECT COUNT(*) FROM vod_item_sources s WHERE s.item_id = vod_items.id)`,
+        args: group,
+      },
+    ]);
+    batches += 1;
+  }
 
-  return { items: upsertItems.length, sources: sourceRows.length, batches };
+  return { items: rows.length, sources: sourceRows.length, batches };
 }

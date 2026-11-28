@@ -518,8 +518,8 @@ let uploadTargets = uploadCfg.mode === 'turso'
 if (!process.env.UPLOAD_TARGET && uploadCfg.mode === 'turso') {
   console.log(`[upload] UPLOAD_TARGET 未设置，使用 ${effectiveTarget}${onlySrcTarget ? '（来自该接口的 target 配置）' : ''}`);
 }
-// 每 N 页入库一次（默认 10，可用 PAGE_FLUSH 或 config.fetch.pageFlush 覆盖）
-const FLUSH_PAGES = Math.max(1, Number(process.env.PAGE_FLUSH || fetchCfg.pageFlush || 10) || 10);
+// 每 N 页入库一次（默认 100，可用 PAGE_FLUSH 或 config.fetch.pageFlush 覆盖）
+const FLUSH_PAGES = Math.max(1, Number(process.env.PAGE_FLUSH || fetchCfg.pageFlush || 100) || 100);
 // 写库专用：跨洋写 Turso 用更长超时 + 更小批量（读接口 15s 太紧，容易 This operation was aborted）
 const UPLOAD_TIMEOUT_MS = Math.max(15000, Number(process.env.UPLOAD_TIMEOUT_MS || 45000));
 const UPLOAD_BATCH_SIZE = Math.max(50, Number(process.env.UPLOAD_BATCH_SIZE || 300) || 300);

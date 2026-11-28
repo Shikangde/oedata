@@ -38,8 +38,9 @@ export function resolveTargets(config, env = process.env) {
       if (raw.toLowerCase() !== 'all') console.warn(`[targets] "${name}" 是日志库（kind:log），跳过影片写入`);
       continue;
     }
-    const url = String(d.url || (d.envUrl ? env[d.envUrl] : '') || '').trim();
-    const token = String(d.token || (d.envToken ? env[d.envToken] : '') || '').trim();
+    const pick = (key) => (key ? (env[key] ?? env[String(key).toUpperCase()] ?? '') : '');
+    const url = String(d.url || pick(d.envUrl) || '').trim();
+    const token = String(d.token || pick(d.envToken) || '').trim();
     if (!url || !token) {
       skipped.push(name);
       continue;

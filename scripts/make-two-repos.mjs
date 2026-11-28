@@ -1,7 +1,7 @@
 /**
  * 把母版仓库拆成两个独立项目（两个 GitHub 仓库）：
  *
- *   1) oetv-sync-update —— 多接口更新：只有 update.yml（6 小时定时增量，遍历全部接口）
+ *   1) oetv-sync-update —— 多接口更新：update-01-25.yml + update-26-50.yml（6 小时定时增量，各跑 25 个接口）
  *   2) oetv-sync-full   —— 多接口全量：只有 site-01.yml … site-50.yml（手动、单接口全量）
  *
  * 两个仓库各自独立：自己的 config.json、自己的 secrets、自己的产物。
@@ -46,10 +46,7 @@ function scaffold(dir, { ignoreConfig }) {
   }
   fs.writeFileSync(path.join(dir, '.gitignore'),
     ['node_modules/', 'out/', '.env', '*.log', ...(ignoreConfig ? ['config.json'] : [])].join('\n') + '\n');
-  fs.writeFileSync(path.join(dir, '.env.example'), `TURSO_DB_URL=
-TURSO_DB_AUTH_TOKEN=
-TURSO2_DB_URL=
-TURSO2_DB_AUTH_TOKEN=
+  fs.writeFileSync(path.join(dir, '.env.example'), `${Array.from({length:10},(_,i)=>`t${i+1}=\ntk${i+1}=`).join('\n')}
 LOG_TURSO_DB_URL=
 LOG_TURSO_DB_AUTH_TOKEN=
 UPLOAD_MODE=turso
@@ -61,10 +58,9 @@ LOG_TO_DB=true
 // ---------- 1) 更新仓 ----------
 const updateDir = path.join(outRoot, updateName);
 scaffold(updateDir, { ignoreConfig: false });
-// 更新仓：用本地真实接口配置（没有就退回示例），再用示例补齐缺失的 26-50 占位接口
+// 更新仓：真实接口 + 示例补齐到 50 个（两个更新工作流各跑 25 个）
 const updateCfg = priv ? JSON.parse(JSON.stringify(priv)) : JSON.parse(JSON.stringify(example));
-// 默认更新仓只用真实接口（25 个）；要连带占位接口一起铺，加 --with-placeholders
-if (priv && process.argv.includes('--with-placeholders')) {
+{
   const have = new Set((updateCfg.sources || []).map((s) => s.key));
   const extra = (example.sources || []).filter((s) => !have.has(s.key));
   if (extra.length) {
@@ -72,11 +68,13 @@ if (priv && process.argv.includes('--with-placeholders')) {
     console.log(`[split] 更新仓补齐 ${extra.length} 个占位接口（${extra[0]?.key}…${extra[extra.length - 1]?.key}）`);
   }
   updateCfg.targets = { ...(example.targets || {}), ...(updateCfg.targets || {}) };
+  updateCfg.sources = (updateCfg.sources || []).map((s, i) => ({ ...s, target: `t${Math.floor(i / 5) + 1}` }));
   updateCfg.upload = { ...(example.upload || {}), ...(updateCfg.upload || {}) };
 }
 fs.writeFileSync(path.join(updateDir, 'config.json'), `${JSON.stringify(updateCfg, null, 2)}\n`);
-fs.copyFileSync(path.join(root, '.github', 'workflows', 'update.yml'),
-  path.join(updateDir, '.github', 'workflows', 'update.yml'));
+for (const f of ['update-01-25.yml', 'update-26-50.yml']) {
+  fs.copyFileSync(path.join(root, '.github', 'workflows', f), path.join(updateDir, '.github', 'workflows', f));
+}
 for (const f of dbWf) fs.copyFileSync(path.join(wfRoot, f), path.join(updateDir, '.github', 'workflows', f));
 fs.writeFileSync(path.join(updateDir, `仓库说明-${updateName}.md`), `# ${updateName}（多接口更新）
 
@@ -84,7 +82,7 @@ fs.writeFileSync(path.join(updateDir, `仓库说明-${updateName}.md`), `# ${upd
 
 - 工作流：\`.github/workflows/update.yml\`（cron \`0 */6 * * *\`，UTC，即北京时间 08/14/20/次日02 点）
 - 接口清单：\`config.json\` 的 \`sources\`（共 ${(updateCfg.sources || []).length} 个）
-- 写入库：\`UPLOAD_TARGET\`（默认 data，可用 Secret 覆盖成 data2 或 data,data2）
+- 写入库：\`UPLOAD_TARGET\`（默认 t1；每 5 个接口共用一个库，改名或改库分配直接改 config.json 的 target 字段）
 
 ## 推送
 
@@ -107,19 +105,20 @@ gh repo create <你的账号>/${updateName} --private --source=. --remote=origin
 // ---------- 2) 全量仓 ----------
 const fullDir = path.join(outRoot, fullName);
 scaffold(fullDir, { ignoreConfig: false });
-// 全量仓：50 个占位接口（用户改 baseUrl 用），库按 1-25→data、26-50→data2
+// 全量仓：50 个占位接口（用户改 baseUrl 用），每 5 个接口共用一个库（01-05→t1 … 46-50→t10）
 const fullSources = (() => {
   const merged = (priv?.sources || []).map((s) => ({ ...s }));
   const have = new Set(merged.map((s) => s.key));
   const extra = (example.sources || []).filter((s) => !have.has(s.key));
   if (extra.length) console.log(`[split] 全量仓用私人地址 ${merged.length} 个 + 占位 ${extra.length} 个`);
-  return [...merged, ...extra].map((s, i) => ({ ...s, target: i < 25 ? 'data' : 'data2' }));
+  // 每 5 个接口共用一个库：01-05 → t1，06-10 → t2 … 46-50 → t10
+  return [...merged, ...extra].map((s, i) => ({ ...s, target: `t${Math.floor(i / 5) + 1}` }));
 })();
 const fullCfg = {
   ...example,
   targets: { ...(example.targets || {}), ...(priv?.targets || {}) },
   sources: fullSources,
-  upload: { ...(example.upload || {}), target: 'data' },
+  upload: { ...(example.upload || {}), target: 't1' },
 };
 fs.writeFileSync(path.join(fullDir, 'config.json'), `${JSON.stringify(fullCfg, null, 2)}\n`);
 const siteFiles = fs.readdirSync(wfRoot).filter((f) => /^site-\d+\.yml$/i.test(f)).sort();
@@ -130,7 +129,7 @@ fs.writeFileSync(path.join(fullDir, `仓库说明-${fullName}.md`), `# ${fullNam
 
 只负责 **手动单接口全量**：${siteFiles.length} 个工作流，一接口一个，全部 workflow_dispatch，无任何定时。
 
-- 数据分配：接口 1–25 → 库 \`data\`；接口 26–50 → 库 \`data2\`（写在各 yml 的 \`UPLOAD_TARGET\`）
+- 数据分配：每 5 个接口共用一个库 —— 01-05→t1、06-10→t2 … 46-50→t10（写在各 yml 的 \`UPLOAD_TARGET\`）
 - 接口地址：\`config.json\` 的 \`sources\`（当前全是 \`https://AAAAAA.COM\` 占位，改 \`baseUrl\`）
 - 日志：每个影片库一份 + 独立日志库 \`log\` 一份
 
@@ -149,10 +148,10 @@ gh repo create <你的账号>/${fullName} --private --source=. --remote=origin -
 
 ## 本仓不含
 
-定时增量工作流（update.yml）在另一个仓库 **${updateName}**。
+定时增量工作流（update-01-25.yml / update-26-50.yml）在另一个仓库 **${updateName}**。
 `);
 
 console.log(`[split] 更新仓: ${updateDir}`);
-console.log(`[split]   工作流: update.yml（定时 6h），接口 ${(updateCfg.sources || []).length} 个，config.json 含真实地址`);
+console.log(`[split]   工作流: update-01-25.yml + update-26-50.yml（定时 6h，各 25 接口），接口 ${(updateCfg.sources || []).length} 个`);
 console.log(`[split] 全量仓: ${fullDir}`);
 console.log(`[split]   工作流: ${siteFiles.length} 个（site-01…site-${String(siteFiles.length).padStart(2, '0')}），无定时，接口占位`);

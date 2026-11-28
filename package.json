@@ -1,6 +1,6 @@
 {
   "name": "oetv-sync-multi",
-  "version": "1.3.9",
+  "version": "1.4.2",
   "private": true,
   "type": "module",
   "description": "多接口增量更新定时任务：4 个 MacCMS 采集站并行增量抓取，影片写 Turso 影片库，运行日志与每源结果写 skdlog 日志库",

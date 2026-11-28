@@ -3,8 +3,8 @@
 只负责 **定时增量**：每 6 小时遍历 config 里的全部接口，各抓最新若干页，补新片、刷新剧集进度。
 
 - 工作流：`.github/workflows/update.yml`（cron `0 */6 * * *`，UTC，即北京时间 08/14/20/次日02 点）
-- 接口清单：`config.json` 的 `sources`（共 25 个）
-- 写入库：`UPLOAD_TARGET`（默认 data，可用 Secret 覆盖成 data2 或 data,data2）
+- 接口清单：`config.json` 的 `sources`（共 50 个）
+- 写入库：`UPLOAD_TARGET`（默认 t1；每 5 个接口共用一个库，改名或改库分配直接改 config.json 的 target 字段）
 
 ## 推送
 

@@ -3,127 +3,302 @@
     {
       "key": "site_01",
       "name": "索尼资源",
-      "baseUrl": "https://suonizy.com/api.php/provide/vod"
+      "baseUrl": "https://suonizy.com/api.php/provide/vod",
+      "target": "t1"
     },
     {
       "key": "site_02",
       "name": "最大资源",
-      "baseUrl": "https://www.zuidazy.co/api.php/provide/vod"
+      "baseUrl": "https://www.zuidazy.co/api.php/provide/vod",
+      "target": "t1"
     },
     {
       "key": "site_03",
       "name": "360资源",
-      "baseUrl": "https://www.360zy.com/api.php/provide/vod"
+      "baseUrl": "https://www.360zy.com/api.php/provide/vod",
+      "target": "t1"
     },
     {
       "key": "site_04",
       "name": "如意资源",
-      "baseUrl": "https://cj.rycjapi.com/api.php/provide/vod"
+      "baseUrl": "https://cj.rycjapi.com/api.php/provide/vod",
+      "target": "t1"
     },
     {
       "key": "site_05",
       "name": "魔都资源",
-      "baseUrl": "https://moduzy.com/api.php/provide/vod"
+      "baseUrl": "https://moduzy.com/api.php/provide/vod",
+      "target": "t1"
     },
     {
       "key": "site_06",
       "name": "豪华资源",
-      "baseUrl": "https://huohuzy.com/api.php/provide/vod"
+      "baseUrl": "https://huohuzy.com/api.php/provide/vod",
+      "target": "t2"
     },
     {
       "key": "site_07",
       "name": "电影天堂",
-      "baseUrl": "https://dyttzyw.tv/api.php/provide/vod"
+      "baseUrl": "https://dyttzyw.tv/api.php/provide/vod",
+      "target": "t2"
     },
     {
       "key": "site_08",
       "name": "无尽资源",
-      "baseUrl": "https://api.wsyzy.net/api.php/provide/vod"
+      "baseUrl": "https://api.wsyzy.net/api.php/provide/vod",
+      "target": "t2"
     },
     {
       "key": "site_09",
       "name": "极速资源",
-      "baseUrl": "https://www.jisuzy.com/api.php/provide/vod"
+      "baseUrl": "https://www.jisuzy.com/api.php/provide/vod",
+      "target": "t2"
     },
     {
       "key": "site_10",
       "name": "虎牙资源",
-      "baseUrl": "https://huyazy.net/api.php/provide/vod"
+      "baseUrl": "https://huyazy.net/api.php/provide/vod",
+      "target": "t2"
     },
     {
       "key": "site_11",
       "name": "豆瓣资源",
-      "baseUrl": "https://dbzy.tv/api.php/provide/vod"
+      "baseUrl": "https://dbzy.tv/api.php/provide/vod",
+      "target": "t3"
     },
     {
       "key": "site_12",
       "name": "天涯影视",
-      "baseUrl": "https://tyyszy.com/api.php/provide/vod"
+      "baseUrl": "https://tyyszy.com/api.php/provide/vod",
+      "target": "t3"
     },
     {
       "key": "site_13",
       "name": "猫眼资源",
-      "baseUrl": "https://www.maoyanzy.com/api.php/provide/vod"
+      "baseUrl": "https://www.maoyanzy.com/api.php/provide/vod",
+      "target": "t3"
     },
     {
       "key": "site_14",
       "name": "牛牛资源",
-      "baseUrl": "https://api.niuniuzy.me/api.php/provide/vod"
+      "baseUrl": "https://api.niuniuzy.me/api.php/provide/vod",
+      "target": "t3"
     },
     {
       "key": "site_15",
       "name": "OK资源",
-      "baseUrl": "https://okzyw.cc/api.php/provide/vod"
+      "baseUrl": "https://okzyw.cc/api.php/provide/vod",
+      "target": "t3"
     },
     {
       "key": "site_16",
       "name": "鸭鸭资源",
-      "baseUrl": "https://yayazy2.com/api.php/provide/vod"
+      "baseUrl": "https://yayazy2.com/api.php/provide/vod",
+      "target": "t4"
     },
     {
       "key": "site_17",
       "name": "爱奇艺资源",
-      "baseUrl": "https://www.iqiyizy.com/api.php/provide/vod"
+      "baseUrl": "https://www.iqiyizy.com/api.php/provide/vod",
+      "target": "t4"
     },
     {
       "key": "site_18",
       "name": "淘片资源",
-      "baseUrl": "https://taopianapi.com/cjapi/mc10/vod/json.html"
+      "baseUrl": "https://taopianapi.com/cjapi/mc10/vod/json.html",
+      "target": "t4"
     },
     {
       "key": "site_19",
       "name": "百度资源",
-      "baseUrl": "https://api.apibdzy.com/api.php/provide/vod"
+      "baseUrl": "https://api.apibdzy.com/api.php/provide/vod",
+      "target": "t4"
     },
     {
       "key": "site_20",
       "name": "U酷资源",
-      "baseUrl": "https://api.ukuapi88.com/api.php/provide/art"
+      "baseUrl": "https://api.ukuapi88.com/api.php/provide/art",
+      "target": "t4"
     },
     {
       "key": "site_21",
       "name": "iKun资源",
-      "baseUrl": "https://ikunzyapi.com/api.php/provide/vod"
+      "baseUrl": "https://ikunzyapi.com/api.php/provide/vod",
+      "target": "t5"
     },
     {
       "key": "site_22",
       "name": "快车资源",
-      "baseUrl": "https://caiji.kuaichezy.org/api.php/provide/vod"
+      "baseUrl": "https://caiji.kuaichezy.org/api.php/provide/vod",
+      "target": "t5"
     },
     {
       "key": "site_23",
       "name": "金鹰资源",
-      "baseUrl": "https://jinyingzy.com/api.php/provide/vod"
+      "baseUrl": "https://jinyingzy.com/api.php/provide/vod",
+      "target": "t5"
     },
     {
       "key": "site_24",
       "name": "樱花资源",
-      "baseUrl": "https://m3u8.apiyhzy.com/api.php/provide/vod"
+      "baseUrl": "https://m3u8.apiyhzy.com/api.php/provide/vod",
+      "target": "t5"
     },
     {
       "key": "site_25",
       "name": "优质资源",
-      "baseUrl": "https://api.yyzy-tv.vip/inc/api_mac10.php"
+      "baseUrl": "https://api.yyzy-tv.vip/inc/api_mac10.php",
+      "target": "t5"
+    },
+    {
+      "key": "site_26",
+      "name": "接口26",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t6"
+    },
+    {
+      "key": "site_27",
+      "name": "接口27",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t6"
+    },
+    {
+      "key": "site_28",
+      "name": "接口28",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t6"
+    },
+    {
+      "key": "site_29",
+      "name": "接口29",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t6"
+    },
+    {
+      "key": "site_30",
+      "name": "接口30",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t6"
+    },
+    {
+      "key": "site_31",
+      "name": "接口31",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t7"
+    },
+    {
+      "key": "site_32",
+      "name": "接口32",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t7"
+    },
+    {
+      "key": "site_33",
+      "name": "接口33",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t7"
+    },
+    {
+      "key": "site_34",
+      "name": "接口34",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t7"
+    },
+    {
+      "key": "site_35",
+      "name": "接口35",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t7"
+    },
+    {
+      "key": "site_36",
+      "name": "接口36",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t8"
+    },
+    {
+      "key": "site_37",
+      "name": "接口37",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t8"
+    },
+    {
+      "key": "site_38",
+      "name": "接口38",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t8"
+    },
+    {
+      "key": "site_39",
+      "name": "接口39",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t8"
+    },
+    {
+      "key": "site_40",
+      "name": "接口40",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t8"
+    },
+    {
+      "key": "site_41",
+      "name": "接口41",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t9"
+    },
+    {
+      "key": "site_42",
+      "name": "接口42",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t9"
+    },
+    {
+      "key": "site_43",
+      "name": "接口43",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t9"
+    },
+    {
+      "key": "site_44",
+      "name": "接口44",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t9"
+    },
+    {
+      "key": "site_45",
+      "name": "接口45",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t9"
+    },
+    {
+      "key": "site_46",
+      "name": "接口46",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t10"
+    },
+    {
+      "key": "site_47",
+      "name": "接口47",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t10"
+    },
+    {
+      "key": "site_48",
+      "name": "接口48",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t10"
+    },
+    {
+      "key": "site_49",
+      "name": "接口49",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t10"
+    },
+    {
+      "key": "site_50",
+      "name": "接口50",
+      "baseUrl": "https://AAAAAA.COM",
+      "target": "t10"
     }
   ],
   "fetch": {
@@ -142,13 +317,15 @@
     "timeoutMs": 15000,
     "filterAdult": false,
     "includeCategories": [],
-    "excludeCategories": []
+    "excludeCategories": [],
+    "pageFlush": 100
   },
   "upload": {
     "mode": "turso",
     "endpoint": "",
     "token": "",
-    "batchSize": 500
+    "batchSize": 500,
+    "target": "data"
   },
   "d1": {
     "accountId": "",
@@ -169,20 +346,55 @@
     "runLog": "run.log"
   },
   "targets": {
-    "data": {
+    "t1": {
       "kind": "data",
-      "envUrl": "TURSO_DB_URL",
-      "envToken": "TURSO_DB_AUTH_TOKEN"
+      "envUrl": "t1",
+      "envToken": "tk1"
     },
-    "data2": {
+    "t2": {
       "kind": "data",
-      "envUrl": "TURSO2_DB_URL",
-      "envToken": "TURSO2_DB_AUTH_TOKEN"
+      "envUrl": "t2",
+      "envToken": "tk2"
     },
-    "data3": {
+    "t3": {
       "kind": "data",
-      "envUrl": "TURSO3_DB_URL",
-      "envToken": "TURSO3_DB_AUTH_TOKEN"
+      "envUrl": "t3",
+      "envToken": "tk3"
+    },
+    "t4": {
+      "kind": "data",
+      "envUrl": "t4",
+      "envToken": "tk4"
+    },
+    "t5": {
+      "kind": "data",
+      "envUrl": "t5",
+      "envToken": "tk5"
+    },
+    "t6": {
+      "kind": "data",
+      "envUrl": "t6",
+      "envToken": "tk6"
+    },
+    "t7": {
+      "kind": "data",
+      "envUrl": "t7",
+      "envToken": "tk7"
+    },
+    "t8": {
+      "kind": "data",
+      "envUrl": "t8",
+      "envToken": "tk8"
+    },
+    "t9": {
+      "kind": "data",
+      "envUrl": "t9",
+      "envToken": "tk9"
+    },
+    "t10": {
+      "kind": "data",
+      "envUrl": "t10",
+      "envToken": "tk10"
     },
     "log": {
       "kind": "log",

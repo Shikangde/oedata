@@ -1,0 +1,57 @@
+# 清库：库t1 接口01-05（t1）
+# 仅手动触发；默认 dry-run 只统计。要真删必须 confirm 输入 "t1" 且 mode 选 execute。
+# 默认保留分类字典 vod_categories。
+name: 清库 库t1 接口01-05（t1）
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: '必须精确输入 t1 才会执行'
+        type: string
+        required: true
+      mode:
+        description: 'dry-run=只统计；execute=真删'
+        type: choice
+        default: dry-run
+        options:
+          - dry-run
+          - execute
+
+concurrency:
+  group: db-wipe-t1
+  cancel-in-progress: false
+
+jobs:
+  wipe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 校验确认名并清库 t1
+        env:
+          CONFIRM: ${{ github.event.inputs.confirm }}
+          MODE: ${{ github.event.inputs.mode }}
+          t1: ${{ secrets.t1 }}
+          tk1: ${{ secrets.tk1 }}
+          LOG_TURSO_DB_URL: ${{ secrets.LOG_TURSO_DB_URL }}
+          LOG_TURSO_DB_AUTH_TOKEN: ${{ secrets.LOG_TURSO_DB_AUTH_TOKEN }}
+        run: |
+          if [ "$CONFIRM" != "t1" ]; then
+            echo "confirm 与目标库 t1 不一致，已中止，未删除任何数据"
+            exit 1
+          fi
+          if [ "$MODE" = "execute" ]; then
+            echo "开始清空 t1"
+            node scripts/wipe-db.mjs --target t1 --confirm t1
+          else
+            echo "dry-run：只统计不删除"
+            node scripts/wipe-db.mjs --target t1 --confirm t1 --dry-run
+          fi
